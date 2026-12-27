@@ -54,6 +54,12 @@ fn moving_camera_keeps_the_exact_walk_through_edits_and_frustum_crossings() {
         r.walk_camera(camera, radius, &view, graph, reach, &mut got);
         r.visible(camera, radius, &view, reach, |_, _| false, &mut expected);
         assert_eq!(got, expected, "frame {frame}");
+        // Warm the region after invalidation, then reuse the sorted list.
+        for _ in 0..2 {
+            got.clear();
+            r.walk_camera(camera, radius, &view, graph, reach, &mut got);
+            assert_eq!(got, expected, "stationary frame {frame}");
+        }
     }
 }
 

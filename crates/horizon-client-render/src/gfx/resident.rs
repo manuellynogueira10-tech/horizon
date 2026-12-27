@@ -478,6 +478,7 @@ impl<T> Resident<T> {
 struct Flight {
     key: Option<FlightKey>,
     region: Option<[DVec3; 2]>,
+    sorted_at: [u64; 3],
     candidates: Vec<Visible>,
     /// For each candidate slot: the column to retest, or ALWAYS for the interior.
     edges: Vec<u32>,
@@ -631,17 +632,24 @@ impl<T> Resident<T> {
                 }
             }
         }
-        for v in &mut flight.candidates {
-            let p = origin(v.key, min_y, camera);
-            v.origin = p.as_vec3().to_array();
-            let d = p + DVec3::splat(8.0);
-            // Same addition order as walk_unsorted (XZ first), including ties.
-            v.distance = ((d.x * d.x + d.z * d.z) + d.y * d.y).to_bits();
+        // An unchanged camera in the same region has exactly the same origins and
+        // order. Rebuilt candidates always need sorting, even at the same position.
+        let position = camera.to_array().map(f64::to_bits);
+        if fresh || flight.sorted_at != position {
+            for v in &mut flight.candidates {
+                let p = origin(v.key, min_y, camera);
+                v.origin = p.as_vec3().to_array();
+                let d = p + DVec3::splat(8.0);
+                // Same addition order as walk_unsorted (XZ first), including ties.
+                v.distance = ((d.x * d.x + d.z * d.z) + d.y * d.y).to_bits();
+            }
+            let list = &mut flight.candidates;
+            if fresh || !reorder_nearby(list) {
+                sort_visible(list);
+            }
+            flight.sorted_at = position;
         }
-        let list = &mut flight.candidates;
-        if fresh || !reorder_nearby(list) {
-            sort_visible(list);
-        }
+        let list = &flight.candidates;
         out.reserve(list.len());
         for (i, &v) in list.iter().enumerate() {
             if let Some(next) = list.get(i + PREFETCH_AHEAD)
