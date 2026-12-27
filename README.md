@@ -1,3 +1,21 @@
+## Horizon • Shaders e desempenho
+
+Este é um fork comunitário e independente do [Horizon](https://github.com/horizon-rust/horizon). O objetivo é corrigir artefatos gráficos e reduzir o trabalho da GPU preservando a jogabilidade. Os links de download abaixo são do projeto original.
+
+[Ver alterações nos cinco shaders](https://github.com/manuellynogueira10-tech/horizon/commit/1eb9521d1e8a92e689d88eea8f6e2ed42f111515) · [Acompanhar commits](https://github.com/manuellynogueira10-tech/horizon/commits/main/) · [Ver contribuições](https://github.com/manuellynogueira10-tech/horizon/pulls)
+
+### Como testar
+
+Em um clone com histórico completo, execute `node tools/shader-check/build.cjs` na raiz e abra `Teste-WebGPU.html` em um navegador com WebGPU. O teste usa os arquivos locais e a versão de referência `f10fd7f7`. O HTML gerado é local e pode ser descartado.
+
+As 33 comparações sintéticas cobrem desfoque, suavização temporal, vetores de movimento e preparação de quadros. Ainda precisamos validar o jogo completo e medir o desempenho em diferentes GPUs.
+
+### Como contribuir
+
+Crie uma cópia deste fork e abra um [pull request](https://github.com/manuellynogueira10-tech/horizon/compare) com destino a **manuellynogueira10-tech/horizon, branch main**. Confira o destino antes de enviar. Para falhas gráficas, informe a GPU, o driver, as opções gráficas e os passos para reproduzir. Para otimizações, compare tempos de quadro na mesma cena e resolução. Preserve as licenças e não inclua arquivos do Minecraft.
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/title-dark.png">
