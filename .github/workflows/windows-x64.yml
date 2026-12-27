@@ -1,0 +1,42 @@
+name: Compilar Horizon para Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-x64.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'manuellynogueira10-tech/horizon'
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      RUSTFLAGS: "-C target-feature=+crt-static"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: "1.99.1"
+      - name: Compilar cliente e preparador
+        run: cargo build --locked --profile fast -p horizon-game --bin horizon-client -p horizon-prepare --bin horizon-prepare
+      - name: Conferir os executáveis
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pacote
+          Copy-Item target/fast/horizon-client.exe, target/fast/horizon-prepare.exe, LICENSE, THIRD_PARTY_NOTICES.md, research-lock.json pacote/
+          Copy-Item LICENSES pacote/ -Recurse
+          Get-FileHash pacote/*.exe
+          ./pacote/horizon-client.exe --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Horizon-Windows-x64-${{ github.sha }}
+          path: pacote/
+          if-no-files-found: error
+          retention-days: 14
