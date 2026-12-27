@@ -75,10 +75,15 @@ const NEW: u32 = 2u;
     if (in.flags & NEW) != 0u {
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
-    if in.previous.w <= 0.0 {
+    if in.previous.w <= 0.0 || in.current.w <= 0.0 {
         discard;
     }
     let now = in.current.xy / in.current.w;
     let then = in.previous.xy / in.previous.w;
-    return vec4((then - now) * vec2(0.5, -0.5), 1.0, 0.0);
+    let motion = (then - now) * vec2(0.5, -0.5);
+    // As for a new object, signal no match instead of writing half-float infinity.
+    if !all(abs(motion) <= vec2(65504.0)) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    return vec4(motion, 1.0, 0.0);
 }

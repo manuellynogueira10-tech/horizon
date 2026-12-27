@@ -107,6 +107,10 @@ struct Taa {
 // reproject`): unbent from this frame, moved to the previous camera, bent as it drew it.
 fn taa_warped_reproject(ndc: vec2<f32>, depth: f32) -> vec4<f32> {
     let q = taa.unproject * vec4(ndc, depth, 1.0);
+    // A direction at infinity cannot be unwarped as a finite point.
+    if q.w == 0.0 {
+        return vec4(0.0);
+    }
     let flat = horizon_unwarp(q.xyz / q.w, taa.warp) + taa.offset.xyz;
     return taa.previous * vec4(horizon_warp(flat, taa.previous_warp), 1.0);
 }
@@ -192,6 +196,10 @@ fn clip_box(c: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {
     let p = clamp(vec2<i32>(floor(drawn)), vec2(0), last);
     let centre = textureLoad(world, p, 0);
     let now = weigh(centre.rgb);
+    // A reset has no usable history or need for neighbourhood statistics.
+    if taa.jitter.z > 0.0 {
+        return vec4(unweigh(now), centre.a);
+    }
     var lo = to_ycocg(now);
     var brightest = 0.0;
     var hi = lo;
@@ -223,8 +231,12 @@ fn clip_box(c: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {
     if taa.warp[0].x != 0.0 || taa.previous_warp[0].x != 0.0 {
         previous = taa_warped_reproject(ndc, near);
     }
+    // Points behind the previous camera can project inside the viewport.
+    if previous.w <= 0.0 {
+        return vec4(unweigh(now), centre.a);
+    }
     let uv = vec2(0.5, -0.5) * previous.xy / previous.w + 0.5;
-    if taa.jitter.z > 0.0 || any(uv != clamp(uv, vec2(0.0), vec2(1.0))) {
+    if !all(uv >= vec2(0.0)) || !all(uv <= vec2(1.0)) {
         return vec4(unweigh(now), centre.a);
     }
     // How far this pixel moved since the last frame, in output pixels.

@@ -331,6 +331,10 @@ fn has_scene_changed() -> bool {
 // reproject`): unbent from this frame, moved to the previous camera, bent as it drew it.
 fn warped_reproject(ndc: vec2<f32>, depth: f32) -> vec4<f32> {
     let q = params.unproject * vec4(ndc, depth, 1.0);
+    // A direction at infinity cannot be unwarped as a finite point.
+    if q.w == 0.0 {
+        return vec4(0.0);
+    }
     let flat = horizon_unwarp(q.xyz / q.w, params.warp) + params.offset.xyz;
     return params.previous * vec4(horizon_warp(flat, params.previous_warp), 1.0);
 }
@@ -343,6 +347,10 @@ fn camera_motion_vector(p: vec2<i32>, depth: f32) -> vec2<f32> {
     var previous = params.reproject * vec4(ndc, depth, 1.0);
     if params.warp[0].x != 0.0 || params.previous_warp[0].x != 0.0 {
         previous = warped_reproject(ndc, depth);
+    }
+    // No corresponding pixel in the previous view. Keep the sample stationary.
+    if previous.w <= 0.0 {
+        return vec2(0.0);
     }
     let previous_uv = vec2(0.5, -0.5) * previous.xy / previous.w + 0.5;
     return previous_uv - uv;
@@ -378,9 +386,9 @@ fn prepare_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let object = textureLoad(object_motion, nearest_coord, 0);
-    var mv = camera_motion_vector(nearest_coord, load_input_depth(nearest_coord));
-    if object.z > 0.5 {
-        mv = object.xy;
+    var mv = object.xy;
+    if object.z <= 0.5 {
+        mv = camera_motion_vector(nearest_coord, nearest);
     }
     textureStore(dilated_depth_out, p, vec4(nearest, 0.0, 0.0, 0.0));
     textureStore(dilated_mv_out, p, vec4(mv, 0.0, 0.0));

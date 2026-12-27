@@ -34,5 +34,10 @@ struct Params {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     let then = clip.xy / clip.w;
-    return vec4<f32>((then - ndc) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
+    let motion = (then - ndc) * vec2<f32>(0.5, -0.5);
+    // Rgba16Float cannot encode larger finite vectors. Mark these unmatched.
+    if !all(abs(motion) <= vec2(65504.0)) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    return vec4<f32>(motion, 0.0, 0.0);
 }
