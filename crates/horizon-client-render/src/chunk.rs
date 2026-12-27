@@ -1552,23 +1552,20 @@ impl Chunk {
         counts: &impl Fn(u32) -> bool,
     ) -> i32 {
         let mut pending = map.pending_lock();
-        let mut mine = Vec::new();
-        let mut rest = Vec::with_capacity(pending.len());
-        for write in pending.drain(..) {
-            if write.0 as usize == i {
-                mine.push(write);
-            } else {
-                rest.push(write);
-            }
-        }
-        *pending = rest;
-        if mine.is_empty() {
-            map.stale[word].fetch_and(!bit, Ordering::Release);
-            return i32::from(heights[i].load(Ordering::Relaxed));
-        }
         let mut height = i32::from(heights[i].load(Ordering::Relaxed));
-        for (_, y, state) in mine {
+        // retain visits writes in packet order and keeps other columns in order.
+        // The pending lock still covers both the replay and the height publication.
+        pending.retain(|&(column, y, state)| {
+            if column as usize != i {
+                return true;
+            }
             height = self.packet_height_update(i, height, y, state, counts, map.dimension_min_y);
+            false
+        });
+        // Keep small logs reusable, but release the peak of a large burst gradually.
+        if pending.capacity() > 64 && pending.len() <= pending.capacity() / 4 {
+            let target = (pending.len() * 2).max(16);
+            pending.shrink_to(target);
         }
         heights[i].store(height as i16, Ordering::Relaxed);
         map.stale[word].fetch_and(!bit, Ordering::Release);
@@ -2330,6 +2327,25 @@ mod tests {
         assert_eq!(chunk.world_surface(3, 3, |v| v == 0), 31);
         assert_eq!(chunk.motion_blocking(3, 3, |v| v != 0), 31);
     }
+    #[test]
+    fn interleaved_packet_writes_keep_their_order_and_release_burst_capacity() {
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.install_packet_heightmaps(Some([0; 256]), None, MIN_Y);
+        for y in 1..=128 {
+            chunk.set(1, y, 1, 1);
+            if y == 50 {
+                chunk.set(2, 50, 2, 1);
+            }
+        }
+        chunk.set(2, 60, 2, 1);
+        chunk.set(2, 60, 2, 0);
+        let before = chunk.surface.pending_lock().capacity();
+        assert_eq!(chunk.world_surface(1, 1, |v| v == 0), 129);
+        assert!(chunk.surface.pending_lock().capacity() < before);
+        assert_eq!(chunk.world_surface(2, 2, |v| v == 0), 51);
+        assert!(chunk.surface.pending_lock().is_empty());
+    }
+
     /// A Nether/End packet map (dimension minimum Y 0) on a column whose storage pads
     /// down to -64: clearing the block at Y 0 drops the height back to the dimension
     /// minimum, not to a padded block below it or the storage minimum.
