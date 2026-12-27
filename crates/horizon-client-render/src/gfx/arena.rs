@@ -140,6 +140,14 @@ impl FreeList {
             _ => capacity,
         }
     }
+    /// After a failed first fit, only the free tail can join newly allocated space.
+    /// Do not replace a GPU buffer if even growing to the limit cannot fit the range.
+    fn extension(&self, capacity: u64, limit: u64, len: u64) -> Option<u64> {
+        let tail = capacity - self.last_used_end(capacity);
+        let extra = len.saturating_sub(tail);
+        (extra <= limit - capacity).then_some(extra)
+    }
+
     /// Whether the entire `0..capacity` span is free.
     fn is_all_free(&self, capacity: u64) -> bool {
         self.total == capacity
@@ -634,14 +642,16 @@ impl Arena {
         if let Some(found) = self.alloc_existing(len) {
             return Some(found);
         }
-        if let Some((index, current)) = self.pages.iter().enumerate().rev().find_map(|(i, p)| {
+        let newest = self.pages.iter().enumerate().rev().find_map(|(i, p)| {
             let p = p.as_ref()?;
-            (p.capacity < self.page_limit && self.closing != Some(i as u32))
-                .then_some((i, p.capacity))
-        }) {
-            let grown = self.grown(current, len);
-            if (grown - current >= len || grown == self.page_limit)
-                && self.grow(device, encoder, index, grown)
+            (p.capacity < self.page_limit && self.closing != Some(i as u32)).then_some((i, p))
+        });
+        if let Some((index, page)) = newest
+            && let Some(extra) = page.free.extension(page.capacity, self.page_limit, len)
+        {
+            let current = page.capacity;
+            let grown = self.grown(current, extra);
+            if self.grow(device, encoder, index, grown)
                 && let Some(start) = self.pages[index].as_mut().unwrap().free.take(len)
             {
                 self.note_fresh(index as u32, start, len);
@@ -1835,6 +1845,18 @@ mod tests {
         if !exercised {
             eprintln!("buffers end at PAGE_BYTES here: large pages not exercised");
         }
+    }
+
+    #[test]
+    fn growth_counts_only_the_contiguous_tail() {
+        let mut free = FreeList::new(8 * GRAIN);
+        assert_eq!(free.take(7 * GRAIN), Some(0));
+        free.give(GRAIN, 2 * GRAIN);
+        let limit = 10 * GRAIN;
+        assert_eq!(free.extension(8 * GRAIN, limit, 4 * GRAIN), None);
+        assert_eq!(free.extension(8 * GRAIN, limit, 3 * GRAIN), Some(2 * GRAIN));
+        free.give(8 * GRAIN, 2 * GRAIN);
+        assert_eq!(free.take(3 * GRAIN), Some(7 * GRAIN));
     }
 
     /// Large pages grow by half again up to `PAGE_BYTES` per step so they never
